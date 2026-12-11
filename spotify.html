@@ -22,6 +22,7 @@
     }
   </script>
 
+  <link rel="preconnect" href="https://kfgswynickhywzhneltu.supabase.co" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
@@ -204,7 +205,7 @@
     <div class="field">
       <div class="label">Email Verification Codes</div>
       <div id="codes-wrap" class="codes-list"></div>
-      <button class="btn btn-green" id="refresh-btn" onclick="loadAccount(true)">Refresh Email Codes</button>
+      <button class="btn btn-green" id="refresh-btn" onclick="loadCodes()">Refresh Email Codes</button>
     </div>
 
     <p class="small" style="text-align:center; margin: 1rem 0 0;">Support: 71 083 892 - 76 970 994</p>
@@ -284,18 +285,22 @@
       });
     }
 
-    function loadAccount(isRefresh) {
+    function codesMessage(text) {
+      var wrap = document.getElementById('codes-wrap');
+      wrap.innerHTML = '';
+      var em = document.createElement('div');
+      em.className = 'empty-codes';
+      em.textContent = text;
+      wrap.appendChild(em);
+    }
+
+    // 1) login details: fast (database only), the card shows as soon as they arrive
+    function loadAccount() {
       if (!id) {
         showError('This link is not active. Message us on WhatsApp and we will send you a new one.');
         return;
       }
-      var btn = document.getElementById('refresh-btn');
-      if (isRefresh && btn) {
-        btn.disabled = true;
-        btn.textContent = 'Checking inbox...';
-      }
-      var url = FN + '?id=' + encodeURIComponent(id.trim()) + (isRefresh ? '&refresh=1' : '');
-      fetch(url, { cache: 'no-store' })
+      fetch(FN + '?id=' + encodeURIComponent(id.trim()), { cache: 'no-store' })
         .then(function (r) {
           if (r.status === 404 || r.status === 400) {
             showError('This link is not active. Message us on WhatsApp and we will send you a new one.');
@@ -314,20 +319,38 @@
           document.getElementById('badge').textContent = 'Spotify Premium';
           document.getElementById('acc-email').textContent = data.email || '—';
           document.getElementById('acc-pass').textContent = data.pass || '—';
-          renderCodes(data.codes, data.mailError);
+          loadCodes();
         })
         .catch(function () {
           showError('Could not load. Check your connection.', true);
-        })
-        .finally(function () {
-          if (btn) {
-            btn.disabled = false;
-            btn.textContent = 'Refresh Email Codes';
-          }
         });
     }
 
-    loadAccount(false);
+    // 2) email codes: slower (reads the inbox), loaded after the card is visible and on Refresh
+    var codesBusy = false;
+    function loadCodes() {
+      if (codesBusy) return;
+      codesBusy = true;
+      var btn = document.getElementById('refresh-btn');
+      btn.disabled = true;
+      btn.textContent = 'Checking inbox...';
+      if (!document.querySelector('#codes-wrap .code-item')) codesMessage('Checking inbox...');
+      fetch(FN + '?id=' + encodeURIComponent(id.trim()) + '&codes=1', { cache: 'no-store' })
+        .then(function (r) {
+          if (r.status === 429) return { codes: [], mailError: 'Too many tries. Wait a minute, then tap Refresh.' };
+          if (!r.ok) return { codes: [], mailError: 'Could not check the inbox. Tap Refresh to try again.' };
+          return r.json();
+        })
+        .then(function (data) { renderCodes(data.codes, data.mailError); })
+        .catch(function () { renderCodes([], 'Could not check the inbox. Check your connection and tap Refresh.'); })
+        .finally(function () {
+          codesBusy = false;
+          btn.disabled = false;
+          btn.textContent = 'Refresh Email Codes';
+        });
+    }
+
+    loadAccount();
   </script>
 </body>
 
